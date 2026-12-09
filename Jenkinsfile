@@ -13,14 +13,14 @@ pipeline {
         stage('Build Docker Image') {
             steps {
                 echo 'Building OpsPulse Docker image'
-                sh 'docker compose build'
+                sh 'docker compose -p opspulse build'
             }
         }
 
         stage('Deploy Application') {
             steps {
                 echo 'Deploying OpsPulse application'
-                sh 'docker compose up -d'
+                sh 'docker compose -p opspulse up -d'
             }
         }
 
