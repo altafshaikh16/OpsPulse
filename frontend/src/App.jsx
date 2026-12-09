@@ -1,297 +1,317 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import './App.css'
 
-const navigation = [
-  { name: 'Overview', icon: '◫' },
-  { name: 'Incidents', icon: '⚠' },
-  { name: 'Service Desk', icon: '▤' },
-  { name: 'Infrastructure', icon: '▦' },
-  { name: 'Deployments', icon: '⇧' },
+const initialTickets = [
+  { id: 'NC-1042', subject: 'VPN Down - Site A', status: 'In Progress', priority: 'Critical', age: '58m', site: 'Site A', assignee: 'AS' },
+  { id: 'NC-1038', subject: 'Email quarantine review', status: 'Waiting on Client', priority: 'High', age: '1h', site: 'Site B', assignee: 'RK' },
+  { id: 'NC-1031', subject: 'New user onboarding (Alice T.)', status: 'Scheduled', priority: 'Medium', age: '3h', site: 'Site A', assignee: 'MK' },
+  { id: 'NC-1024', subject: 'PrinterLogic install', status: 'Open', priority: 'Low', age: '1d', site: 'Site C', assignee: 'AS' },
+  { id: 'NC-1019', subject: 'Wi-Fi intermittent - Floor 2', status: 'In Progress', priority: 'High', age: '5h', site: 'Site B', assignee: 'RK' },
 ]
 
-const tickets = [
-  { id: 'INC-1042', title: 'Production API response delay', service: 'Backend API', priority: 'Critical', status: 'Investigating', assignee: 'AS' },
-  { id: 'INC-1041', title: 'Database connection timeout', service: 'PostgreSQL', priority: 'High', status: 'In Progress', assignee: 'RK' },
-  { id: 'INC-1040', title: 'User authentication issue', service: 'Authentication', priority: 'Medium', status: 'Open', assignee: 'MK' },
-  { id: 'INC-1039', title: 'Frontend deployment request', service: 'Frontend', priority: 'Low', status: 'Resolved', assignee: 'AS' },
+const heatmap = [
+  [1, 1, 1, 1, 1, 2, 2],
+  [1, 1, 1, 2, 2, 2, 3],
+  [1, 1, 2, 2, 2, 3, 3],
+  [2, 2, 2, 3, 3, 3, 3],
 ]
 
-const services = [
-  { name: 'Frontend Application', detail: 'React · Port 5173', status: 'Healthy', icon: '◈' },
-  { name: 'Web Server', detail: 'Nginx · Port 80', status: 'Healthy', icon: '▤' },
-  { name: 'Docker Engine', detail: 'Container Runtime', status: 'Healthy', icon: '▣' },
-  { name: 'Jenkins Pipeline', detail: 'CI/CD · Port 8080', status: 'Pending', icon: '⟳' },
-]
-
-const deployments = [
-  { version: 'v2.0.0', name: 'Enterprise dashboard development', time: 'Latest build', status: 'In Progress' },
-  { version: 'v1.0.0', name: 'Initial OpsPulse frontend', time: 'Previous build', status: 'Success' },
-  { version: 'v0.9.0', name: 'EC2 environment preparation', time: 'Earlier build', status: 'Success' },
-]
-
-function MetricCard({ label, value, unit, change, icon, color, progress }) {
-  return (
-    <article className="metric-card">
-      <div className="metric-top">
-        <span>{label}</span>
-        <span className={`metric-icon ${color}`}>{icon}</span>
-      </div>
-      <div className="metric-value">{value}<small>{unit}</small></div>
-      <div className="metric-bottom">
-        {progress !== undefined ? (
-          <div className="metric-progress">
-            <span style={{ width: `${progress}%` }} />
-          </div>
-        ) : null}
-        <span>{change}</span>
-      </div>
-    </article>
-  )
-}
-
-function Status({ value }) {
-  const type = value.toLowerCase().replaceAll(' ', '-')
-  return <span className={`status-pill ${type}`}><i />{value}</span>
+const categories = ['Access & Identity', 'Network', 'Hardware', 'Software', 'User Onboarding']
+const requestTypes = {
+  'Access & Identity': ['New account access', 'Password reset', 'Access change'],
+  Network: ['VPN connectivity', 'Wi-Fi issue', 'Network access'],
+  Hardware: ['Laptop request', 'Printer issue', 'Hardware repair'],
+  Software: ['Software installation', 'Application issue', 'License request'],
+  'User Onboarding': ['New employee setup', 'Employee equipment', 'Account creation'],
 }
 
 function App() {
-  const [activePage, setActivePage] = useState('Overview')
-  const [filter, setFilter] = useState('All')
+  const [tickets, setTickets] = useState(initialTickets)
+  const [activeNav, setActiveNav] = useState('Dashboards')
+  const [statusFilter, setStatusFilter] = useState('All')
+  const [priorityFilter, setPriorityFilter] = useState('All')
+  const [siteFilter, setSiteFilter] = useState('All')
+  const [assigneeFilter, setAssigneeFilter] = useState('All')
   const [search, setSearch] = useState('')
+  const [step, setStep] = useState(1)
+  const [category, setCategory] = useState('')
+  const [requestType, setRequestType] = useState('')
+  const [requestDetails, setRequestDetails] = useState('')
+  const [requester, setRequester] = useState('')
+  const [toast, setToast] = useState('')
 
-  const filteredTickets = tickets.filter((ticket) => {
-    const matchesFilter = filter === 'All' || ticket.priority === filter
-    const matchesSearch = `${ticket.id} ${ticket.title} ${ticket.service}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
-    return matchesFilter && matchesSearch
-  })
+  const filteredTickets = useMemo(() => tickets.filter((ticket) => {
+    const matchesSearch = `${ticket.id} ${ticket.subject}`.toLowerCase().includes(search.toLowerCase())
+    return matchesSearch
+      && (statusFilter === 'All' || ticket.status === statusFilter)
+      && (priorityFilter === 'All' || ticket.priority === priorityFilter)
+      && (siteFilter === 'All' || ticket.site === siteFilter)
+      && (assigneeFilter === 'All' || ticket.assignee === assigneeFilter)
+  }), [tickets, search, statusFilter, priorityFilter, siteFilter, assigneeFilter])
+
+  function notify(message) {
+    setToast(message)
+    window.clearTimeout(window.__opspulseToast)
+    window.__opspulseToast = window.setTimeout(() => setToast(''), 2800)
+  }
+
+  function submitRequest() {
+    if (!category || !requestType || !requestDetails.trim() || !requester.trim()) {
+      notify('Please complete all request details.')
+      return
+    }
+
+    const newTicket = {
+      id: `NC-${1043 + tickets.length - initialTickets.length}`,
+      subject: requestType,
+      status: 'Open',
+      priority: 'Medium',
+      age: 'Now',
+      site: 'Site A',
+      assignee: 'AS',
+    }
+
+    setTickets((current) => [newTicket, ...current])
+    setStep(1)
+    setCategory('')
+    setRequestType('')
+    setRequestDetails('')
+    setRequester('')
+    notify(`Request ${newTicket.id} created successfully (demo).`)
+  }
+
+  const navItems = ['Dashboards', 'Explore', 'Alerting', 'Clients']
 
   return (
-    <div className="ops-shell">
-      <aside className="ops-sidebar">
-        <div className="ops-brand">
-          <div className="ops-logo">O</div>
-          <div>
-            <h2>OpsPulse</h2>
-            <span>OPERATIONS PLATFORM</span>
-          </div>
-        </div>
+    <div className="pulse-app">
+      <header className="topbar">
+        <a className="brand" href="#overview" onClick={() => setActiveNav('Dashboards')}>
+          <span className="brand-primary">OPSPULSE</span>
+          <span className="brand-secondary">IT OPERATIONS</span>
+        </a>
 
-        <div className="workspace-label">WORKSPACE</div>
-
-        <nav className="ops-navigation">
-          {navigation.map((item) => (
+        <nav className="top-navigation" aria-label="Main navigation">
+          {navItems.map((item) => (
             <button
-              key={item.name}
-              className={`ops-nav-item ${activePage === item.name ? 'active' : ''}`}
-              onClick={() => setActivePage(item.name)}
+              key={item}
+              className={activeNav === item ? 'top-nav active' : 'top-nav'}
+              onClick={() => {
+                setActiveNav(item)
+                if (item !== 'Dashboards') notify(`${item} section is coming in the next module.`)
+              }}
             >
-              <span className="nav-icon">{item.icon}</span>
-              {item.name}
-              {item.name === 'Incidents' && <span className="nav-count">3</span>}
+              {item}
             </button>
           ))}
         </nav>
 
-        <div className="sidebar-bottom">
-          <div className="environment-card">
-            <span className="environment-indicator" />
-            <div>
-              <strong>Development</strong>
-              <small>AWS EC2 Environment</small>
-            </div>
-          </div>
-          <div className="profile-card">
-            <div className="profile-avatar">AS</div>
-            <div>
-              <strong>Administrator</strong>
-              <small>DevOps Engineer</small>
-            </div>
-            <span className="profile-menu">•••</span>
-          </div>
+        <div className="top-controls">
+          <span className="time-range">Last 24 hours</span>
+          <span className="timezone">D3</span>
+          <span className="top-avatar">AS</span>
+          <span className="clock-label">DEMO MODE</span>
         </div>
-      </aside>
+      </header>
 
-      <main className="ops-main">
-        <header className="ops-header">
+      <main className="dashboard-content">
+        <section className="company-heading">
           <div>
-            <div className="breadcrumb">Workspace <span>/</span> {activePage}</div>
-            <h1>{activePage === 'Overview' ? 'Operations Overview' : activePage}</h1>
-            <p>Monitor and manage your IT operations from one place.</p>
+            <div className="eyebrow">WORKSPACE / DASHBOARDS</div>
+            <h1>OpsPulse Operations <span className="health-dot" /> <small>Healthy</small></h1>
+            <p>Enterprise IT service desk and operations overview</p>
           </div>
-          <div className="header-actions">
-            <span className="environment-badge"><i /> DEMO ENVIRONMENT</span>
-            <button className="notification-button" aria-label="Notifications">♧<b /></button>
-            <div className="header-avatar">AS</div>
-          </div>
-        </header>
+          <span className="demo-label">● DEMO ENVIRONMENT</span>
+        </section>
 
-        <section className="welcome-banner">
-          <div>
-            <span className="banner-eyebrow">OPERATIONS CONTROL CENTER</span>
-            <h2>Good day, Administrator 👋</h2>
-            <p>Here is your infrastructure and service operations snapshot.</p>
+        <section className="quick-actions panel">
+          <div className="quick-title">
+            <h2>Quick Actions</h2>
+            <p>Common operations</p>
           </div>
-          <div className="banner-date">
-            <span>ENVIRONMENT STATUS</span>
-            <strong><i /> Operational overview</strong>
-            <small>Sample dashboard data</small>
+          <div className="quick-buttons">
+            <button onClick={() => notify('Approval workflow will be available in the next module.')}>Approve</button>
+            <button onClick={() => notify('Information request workflow selected.')}>Provide info</button>
+            <button onClick={() => notify('Scheduling workflow selected.')}>Schedule time</button>
+            <button onClick={() => notify('Escalation workflow selected.')}>Escalate</button>
           </div>
         </section>
 
-        <section className="section-title">
-          <div>
-            <h2>Key performance indicators</h2>
-            <p>Illustrative metrics for the OpsPulse interface</p>
-          </div>
-          <span className="period-label">DEMO SNAPSHOT</span>
-        </section>
-
-        <section className="metrics-grid">
-          <MetricCard label="OPEN INCIDENTS" value="12" unit="" change="Sample incident count" icon="⚠" color="purple" progress={65} />
-          <MetricCard label="CRITICAL ALERTS" value="03" unit="" change="Sample alert count" icon="!" color="red" progress={30} />
-          <MetricCard label="SLA COMPLIANCE" value="98.5" unit="%" change="Illustrative performance" icon="◷" color="green" progress={98} />
-          <MetricCard label="SERVICES HEALTHY" value="03" unit="/04" change="3 healthy · 1 pending" icon="◇" color="blue" progress={75} />
-        </section>
-
-        <section className="dashboard-grid">
-          <article className="ops-panel incident-panel">
-            <div className="panel-header">
+        <section className="workspace-grid">
+          <article className="panel queue-panel">
+            <div className="panel-heading">
               <div>
-                <h2>Incident management</h2>
-                <p>Recent incidents requiring attention</p>
+                <h2>Ticket Queue</h2>
+                <p>Track and manage service requests</p>
               </div>
-              <button className="text-action" onClick={() => setActivePage('Incidents')}>View all →</button>
+              <span className="record-count">{filteredTickets.length} tickets</span>
             </div>
 
-            <div className="ticket-toolbar">
-              <div className="ticket-filters">
-                {['All', 'Critical', 'High', 'Medium', 'Low'].map((item) => (
-                  <button
-                    key={item}
-                    className={filter === item ? 'filter-active' : ''}
-                    onClick={() => setFilter(item)}
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
+            <div className="filters-row">
+              <span className="filter-caption">Filters:</span>
+              <select aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option value="All">Status: All</option>
+                {['Open', 'In Progress', 'Waiting on Client', 'Scheduled'].map((value) => <option key={value}>{value}</option>)}
+              </select>
+              <select aria-label="Filter by priority" value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
+                <option value="All">Priority: All</option>
+                {['Critical', 'High', 'Medium', 'Low'].map((value) => <option key={value}>{value}</option>)}
+              </select>
+              <select aria-label="Filter by site" value={siteFilter} onChange={(e) => setSiteFilter(e.target.value)}>
+                <option value="All">Site: All</option>
+                {['Site A', 'Site B', 'Site C'].map((value) => <option key={value}>{value}</option>)}
+              </select>
+              <select aria-label="Filter by assignee" value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}>
+                <option value="All">Assignee: All</option>
+                {['AS', 'RK', 'MK'].map((value) => <option key={value}>{value}</option>)}
+              </select>
+            </div>
+
+            <div className="search-row">
               <input
-                className="ticket-search"
-                placeholder="Search incidents..."
+                type="search"
+                placeholder="Search ticket ID or subject..."
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label="Search tickets"
               />
+              <button onClick={() => {
+                setStatusFilter('All')
+                setPriorityFilter('All')
+                setSiteFilter('All')
+                setAssigneeFilter('All')
+                setSearch('')
+              }}>Reset filters</button>
             </div>
 
-            <div className="table-container">
-              <table className="incident-table">
+            <div className="ticket-table-wrap">
+              <table className="ticket-table">
                 <thead>
-                  <tr>
-                    <th>INCIDENT</th>
-                    <th>SERVICE</th>
-                    <th>PRIORITY</th>
-                    <th>STATUS</th>
-                    <th>OWNER</th>
-                  </tr>
+                  <tr><th>ID</th><th>Subject</th><th>Status</th><th>Priority</th><th>Age</th></tr>
                 </thead>
                 <tbody>
                   {filteredTickets.map((ticket) => (
                     <tr key={ticket.id}>
-                      <td>
-                        <strong className="ticket-id">{ticket.id}</strong>
-                        <span className="ticket-title">{ticket.title}</span>
-                      </td>
-                      <td>{ticket.service}</td>
-                      <td><Status value={ticket.priority} /></td>
-                      <td><Status value={ticket.status} /></td>
-                      <td><span className="assignee">{ticket.assignee}</span></td>
+                      <td className="ticket-number">{ticket.id}</td>
+                      <td className="subject-cell">{ticket.subject}<small>{ticket.site} · {ticket.assignee}</small></td>
+                      <td><span className={`ticket-status ${ticket.status.toLowerCase().replaceAll(' ', '-')}`}>{ticket.status}</span></td>
+                      <td><span className={`priority-tag ${ticket.priority.toLowerCase()}`}><i />{ticket.priority}</span></td>
+                      <td className="ticket-age">{ticket.age}</td>
                     </tr>
                   ))}
-                  {filteredTickets.length === 0 && (
-                    <tr><td colSpan="5" className="empty-state">No matching incidents found.</td></tr>
-                  )}
+                  {filteredTickets.length === 0 && <tr><td colSpan="5" className="no-results">No matching tickets found.</td></tr>}
                 </tbody>
               </table>
             </div>
+            <div className="queue-footer">Showing {filteredTickets.length} of {tickets.length} demo tickets</div>
           </article>
 
-          <article className="ops-panel sla-panel">
-            <div className="panel-header">
-              <div>
-                <h2>SLA performance</h2>
-                <p>Illustrative service-level metrics</p>
+          <div className="right-column">
+            <article className="panel request-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>New Request</h2>
+                  <p>Create a service desk ticket</p>
+                </div>
+                <span className="step-indicator">STEP {step} / 3</span>
               </div>
-              <span className="panel-menu">•••</span>
-            </div>
 
-            <div className="sla-score">
-              <div className="sla-ring">
-                <div><strong>98.5%</strong><small>Compliance</small></div>
+              <div className="step-list">
+                <div className={step === 1 ? 'step-card selected' : 'step-card'}>
+                  <span className="step-number">1</span>
+                  <div><strong>Choose a category</strong><small>{category || 'Select the type of support needed'}</small></div>
+                  <span className="step-chevron">›</span>
+                </div>
+                {step === 1 && (
+                  <div className="step-options">
+                    {categories.map((item) => (
+                      <button key={item} className={category === item ? 'choice selected-choice' : 'choice'} onClick={() => {
+                        setCategory(item)
+                        setRequestType('')
+                        setStep(2)
+                      }}>{item}</button>
+                    ))}
+                  </div>
+                )}
+
+                <div className={step === 2 ? 'step-card selected' : 'step-card'}>
+                  <span className="step-number">2</span>
+                  <div><strong>Select a request</strong><small>{requestType || 'Choose a specific request'}</small></div>
+                  <span className="step-chevron">›</span>
+                </div>
+                {step === 2 && (
+                  <div className="step-options">
+                    {(requestTypes[category] || []).map((item) => (
+                      <button key={item} className={requestType === item ? 'choice selected-choice' : 'choice'} onClick={() => {
+                        setRequestType(item)
+                        setStep(3)
+                      }}>{item}</button>
+                    ))}
+                    <button className="back-link" onClick={() => setStep(1)}>← Back to categories</button>
+                  </div>
+                )}
+
+                <div className={step === 3 ? 'step-card selected' : 'step-card'}>
+                  <span className="step-number">3</span>
+                  <div><strong>Details & submit</strong><small>{step === 3 ? 'Add information about your request' : 'Describe the issue and requester'}</small></div>
+                  <span className="step-chevron">›</span>
+                </div>
+                {step === 3 && (
+                  <div className="request-fields">
+                    <input value={requester} onChange={(e) => setRequester(e.target.value)} placeholder="Your name" aria-label="Your name" />
+                    <textarea value={requestDetails} onChange={(e) => setRequestDetails(e.target.value)} placeholder="Describe your request..." aria-label="Request details" rows="3" />
+                    <div className="form-actions">
+                      <button className="back-link" onClick={() => setStep(2)}>Back</button>
+                      <button className="submit-request" onClick={submitRequest}>Submit request →</button>
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
 
-            <div className="sla-legend">
-              <div><span className="legend-dot green-dot" />Within SLA <strong>197</strong></div>
-              <div><span className="legend-dot orange-dot" />At risk <strong>08</strong></div>
-              <div><span className="legend-dot red-dot" />Breached <strong>03</strong></div>
-            </div>
-            <p className="demo-note">Sample SLA data · Not connected to a live ticketing system</p>
-          </article>
+              {step === 1 && (
+                <div className="request-shortcuts">
+                  <button onClick={() => { setCategory('User Onboarding'); setRequestType('New employee setup'); setStep(3) }}>User Onboarding</button>
+                  <button onClick={() => { setCategory('Access & Identity'); setRequestType('Access change'); setStep(3) }}>Access Change</button>
+                </div>
+              )}
+            </article>
+
+            <article className="panel sla-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>SLA Heatmap & Ticket Aging</h2>
+                  <p>Illustrative SLA risk by hour / day</p>
+                </div>
+                <span className="heatmap-key">LOW → HIGH RISK</span>
+              </div>
+              <div className="heatmap-grid">
+                {heatmap.flatMap((row, rowIndex) => row.map((risk, colIndex) => (
+                  <span key={`${rowIndex}-${colIndex}`} className={`heat-cell risk-${risk}`} title={`Risk level ${risk}`} />
+                )))}
+              </div>
+              <div className="heatmap-labels"><span>Morning</span><span>Afternoon</span><span>Evening</span></div>
+
+              <div className="aging-heading">Ticket aging buckets <span>Sample data</span></div>
+              <div className="aging-item">
+                <div className="aging-track"><span className="aging-fill age-green" style={{ width: '55%' }} /><b>0–2d</b></div><strong>55%</strong>
+              </div>
+              <div className="aging-item">
+                <div className="aging-track"><span className="aging-fill age-orange" style={{ width: '28%' }} /><b>3–7d</b></div><strong>28%</strong>
+              </div>
+              <div className="aging-item">
+                <div className="aging-track"><span className="aging-fill age-red" style={{ width: '17%' }} /><b>8+d</b></div><strong>17%</strong>
+              </div>
+              <div className="sla-note">Demo visualization · Live SLA calculations will be connected to the backend.</div>
+            </article>
+          </div>
         </section>
 
-        <section className="lower-grid">
-          <article className="ops-panel service-panel">
-            <div className="panel-header">
-              <div>
-                <h2>Infrastructure health</h2>
-                <p>Configured platform components</p>
-              </div>
-              <button className="text-action" onClick={() => setActivePage('Infrastructure')}>View details →</button>
-            </div>
-            <div className="service-list">
-              {services.map((service) => (
-                <div className="service-item" key={service.name}>
-                  <div className="service-icon">{service.icon}</div>
-                  <div className="service-description">
-                    <strong>{service.name}</strong>
-                    <small>{service.detail}</small>
-                  </div>
-                  <Status value={service.status} />
-                </div>
-              ))}
-            </div>
-          </article>
-
-          <article className="ops-panel deployment-panel">
-            <div className="panel-header">
-              <div>
-                <h2>Recent deployments</h2>
-                <p>Application release activity</p>
-              </div>
-              <button className="text-action" onClick={() => setActivePage('Deployments')}>View all →</button>
-            </div>
-            <div className="deployment-list">
-              {deployments.map((deployment) => (
-                <div className="deployment-item" key={deployment.version}>
-                  <div className="deployment-symbol">⇧</div>
-                  <div className="deployment-info">
-                    <strong>{deployment.name}</strong>
-                    <small>{deployment.version} · {deployment.time}</small>
-                  </div>
-                  <Status value={deployment.status} />
-                </div>
-              ))}
-            </div>
-          </article>
-        </section>
-
-        <footer className="ops-footer">
-          <span>OpsPulse <i>·</i> Enterprise IT Operations Platform</span>
-          <span>Portfolio project <i>·</i> React + Vite</span>
+        <footer className="dashboard-footer">
+          <span>OpsPulse · Enterprise IT Operations Platform</span>
+          <span>React + Vite · Demo data</span>
         </footer>
       </main>
+
+      {toast && <div className="toast-message" role="status">{toast}</div>}
     </div>
   )
 }
