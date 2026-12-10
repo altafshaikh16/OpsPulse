@@ -1,7 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.env
+
+# Django database
+db.sqlite3
+
+# Frontend
 node_modules/
 dist/
-.env
+
+# Environment files
 .env.*
-!.env.example
-*.log
-.DS_Store

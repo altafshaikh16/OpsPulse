@@ -1,13 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import './App.css'
-
-const initialTickets = [
-  { id: 'NC-1042', subject: 'VPN Down - Site A', status: 'In Progress', priority: 'Critical', age: '58m', site: 'Site A', assignee: 'AS' },
-  { id: 'NC-1038', subject: 'Email quarantine review', status: 'Waiting on Client', priority: 'High', age: '1h', site: 'Site B', assignee: 'RK' },
-  { id: 'NC-1031', subject: 'New user onboarding (Alice T.)', status: 'Scheduled', priority: 'Medium', age: '3h', site: 'Site A', assignee: 'MK' },
-  { id: 'NC-1024', subject: 'PrinterLogic install', status: 'Open', priority: 'Low', age: '1d', site: 'Site C', assignee: 'AS' },
-  { id: 'NC-1019', subject: 'Wi-Fi intermittent - Floor 2', status: 'In Progress', priority: 'High', age: '5h', site: 'Site B', assignee: 'RK' },
-]
 
 const heatmap = [
   [1, 1, 1, 1, 1, 2, 2],
@@ -17,6 +9,7 @@ const heatmap = [
 ]
 
 const categories = ['Access & Identity', 'Network', 'Hardware', 'Software', 'User Onboarding']
+
 const requestTypes = {
   'Access & Identity': ['New account access', 'Password reset', 'Access change'],
   Network: ['VPN connectivity', 'Wi-Fi issue', 'Network access'],
@@ -25,8 +18,33 @@ const requestTypes = {
   'User Onboarding': ['New employee setup', 'Employee equipment', 'Account creation'],
 }
 
+function calculateAge(dateString) {
+  const created = new Date(dateString)
+  if (Number.isNaN(created.getTime())) return '-'
+
+  const minutes = Math.max(0, Math.floor((Date.now() - created.getTime()) / 60000))
+
+  if (minutes < 60) return `${minutes}m`
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`
+  return `${Math.floor(minutes / 1440)}d`
+}
+
+function mapTicket(ticket) {
+  return {
+    id: `NC-${String(ticket.id).padStart(4, '0')}`,
+    backendId: ticket.id,
+    subject: ticket.title,
+    description: ticket.description,
+    status: ticket.status,
+    priority: ticket.priority,
+    age: calculateAge(ticket.created_at),
+    site: ticket.site || 'Unassigned',
+    assignee: ticket.assignee || 'Unassigned',
+  }
+}
+
 function App() {
-  const [tickets, setTickets] = useState(initialTickets)
+  const [tickets, setTickets] = useState([])
   const [activeNav, setActiveNav] = useState('Dashboards')
   const [statusFilter, setStatusFilter] = useState('All')
   const [priorityFilter, setPriorityFilter] = useState('All')
@@ -39,9 +57,37 @@ function App() {
   const [requestDetails, setRequestDetails] = useState('')
   const [requester, setRequester] = useState('')
   const [toast, setToast] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [apiError, setApiError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+
+  async function loadTickets() {
+    try {
+      setLoading(true)
+      setApiError('')
+
+      const response = await fetch('/api/tickets/')
+
+      if (!response.ok) {
+        throw new Error(`API returned HTTP ${response.status}`)
+      }
+
+      const data = await response.json()
+      setTickets(data.map(mapTicket))
+    } catch (error) {
+      setApiError(error.message || 'Unable to connect to the backend.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadTickets()
+  }, [])
 
   const filteredTickets = useMemo(() => tickets.filter((ticket) => {
     const matchesSearch = `${ticket.id} ${ticket.subject}`.toLowerCase().includes(search.toLowerCase())
+
     return matchesSearch
       && (statusFilter === 'All' || ticket.status === statusFilter)
       && (priorityFilter === 'All' || ticket.priority === priorityFilter)
@@ -49,35 +95,60 @@ function App() {
       && (assigneeFilter === 'All' || ticket.assignee === assigneeFilter)
   }), [tickets, search, statusFilter, priorityFilter, siteFilter, assigneeFilter])
 
+  const statuses = [...new Set(tickets.map((ticket) => ticket.status))]
+  const priorities = [...new Set(tickets.map((ticket) => ticket.priority))]
+  const sites = [...new Set(tickets.map((ticket) => ticket.site))]
+  const assignees = [...new Set(tickets.map((ticket) => ticket.assignee))]
+
   function notify(message) {
     setToast(message)
     window.clearTimeout(window.__opspulseToast)
     window.__opspulseToast = window.setTimeout(() => setToast(''), 2800)
   }
 
-  function submitRequest() {
+  async function submitRequest() {
     if (!category || !requestType || !requestDetails.trim() || !requester.trim()) {
       notify('Please complete all request details.')
       return
     }
 
-    const newTicket = {
-      id: `NC-${1043 + tickets.length - initialTickets.length}`,
-      subject: requestType,
-      status: 'Open',
-      priority: 'Medium',
-      age: 'Now',
-      site: 'Site A',
-      assignee: 'AS',
-    }
+    try {
+      setSubmitting(true)
 
-    setTickets((current) => [newTicket, ...current])
-    setStep(1)
-    setCategory('')
-    setRequestType('')
-    setRequestDetails('')
-    setRequester('')
-    notify(`Request ${newTicket.id} created successfully (demo).`)
+      const response = await fetch('/api/tickets/', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          title: requestType,
+          description: `${requestDetails.trim()}\n\nRequester: ${requester.trim()}\nCategory: ${category}`,
+          priority: 'Medium',
+          status: 'Open',
+          assignee: '',
+          site: 'AWS Mumbai',
+        }),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(JSON.stringify(errorData) || `HTTP ${response.status}`)
+      }
+
+      const savedTicket = await response.json()
+
+      setTickets((current) => [mapTicket(savedTicket), ...current])
+      setStep(1)
+      setCategory('')
+      setRequestType('')
+      setRequestDetails('')
+      setRequester('')
+      notify(`Ticket ${mapTicket(savedTicket).id} created successfully!`)
+    } catch (error) {
+      notify(`Ticket creation failed: ${error.message}`)
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const navItems = ['Dashboards', 'Explore', 'Alerting', 'Clients']
@@ -109,7 +180,7 @@ function App() {
           <span className="time-range">Last 24 hours</span>
           <span className="timezone">D3</span>
           <span className="top-avatar">AS</span>
-          <span className="clock-label">DEMO MODE</span>
+          <span className="clock-label">API CONNECTED</span>
         </div>
       </header>
 
@@ -120,7 +191,7 @@ function App() {
             <h1>OpsPulse Operations <span className="health-dot" /> <small>Healthy</small></h1>
             <p>Enterprise IT service desk and operations overview</p>
           </div>
-          <span className="demo-label">● DEMO ENVIRONMENT</span>
+          <span className="demo-label">● LIVE API DATA</span>
         </section>
 
         <section className="quick-actions panel">
@@ -146,23 +217,34 @@ function App() {
               <span className="record-count">{filteredTickets.length} tickets</span>
             </div>
 
+            {apiError && (
+              <div className="no-results">
+                Backend connection error: {apiError}
+                <button onClick={loadTickets}>Retry</button>
+              </div>
+            )}
+
             <div className="filters-row">
               <span className="filter-caption">Filters:</span>
+
               <select aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
                 <option value="All">Status: All</option>
-                {['Open', 'In Progress', 'Waiting on Client', 'Scheduled'].map((value) => <option key={value}>{value}</option>)}
+                {statuses.map((value) => <option key={value}>{value}</option>)}
               </select>
+
               <select aria-label="Filter by priority" value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
                 <option value="All">Priority: All</option>
-                {['Critical', 'High', 'Medium', 'Low'].map((value) => <option key={value}>{value}</option>)}
+                {priorities.map((value) => <option key={value}>{value}</option>)}
               </select>
+
               <select aria-label="Filter by site" value={siteFilter} onChange={(e) => setSiteFilter(e.target.value)}>
                 <option value="All">Site: All</option>
-                {['Site A', 'Site B', 'Site C'].map((value) => <option key={value}>{value}</option>)}
+                {sites.map((value) => <option key={value}>{value}</option>)}
               </select>
+
               <select aria-label="Filter by assignee" value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)}>
                 <option value="All">Assignee: All</option>
-                {['AS', 'RK', 'MK'].map((value) => <option key={value}>{value}</option>)}
+                {assignees.map((value) => <option key={value}>{value}</option>)}
               </select>
             </div>
 
@@ -189,20 +271,41 @@ function App() {
                   <tr><th>ID</th><th>Subject</th><th>Status</th><th>Priority</th><th>Age</th></tr>
                 </thead>
                 <tbody>
-                  {filteredTickets.map((ticket) => (
-                    <tr key={ticket.id}>
+                  {loading && (
+                    <tr><td colSpan="5" className="no-results">Loading tickets from backend...</td></tr>
+                  )}
+
+                  {!loading && filteredTickets.map((ticket) => (
+                    <tr key={ticket.backendId}>
                       <td className="ticket-number">{ticket.id}</td>
-                      <td className="subject-cell">{ticket.subject}<small>{ticket.site} · {ticket.assignee}</small></td>
-                      <td><span className={`ticket-status ${ticket.status.toLowerCase().replaceAll(' ', '-')}`}>{ticket.status}</span></td>
-                      <td><span className={`priority-tag ${ticket.priority.toLowerCase()}`}><i />{ticket.priority}</span></td>
+                      <td className="subject-cell">
+                        {ticket.subject}
+                        <small>{ticket.site} · {ticket.assignee}</small>
+                      </td>
+                      <td>
+                        <span className={`ticket-status ${ticket.status.toLowerCase().replaceAll(' ', '-')}`}>
+                          {ticket.status}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`priority-tag ${ticket.priority.toLowerCase()}`}>
+                          <i />{ticket.priority}
+                        </span>
+                      </td>
                       <td className="ticket-age">{ticket.age}</td>
                     </tr>
                   ))}
-                  {filteredTickets.length === 0 && <tr><td colSpan="5" className="no-results">No matching tickets found.</td></tr>}
+
+                  {!loading && !apiError && filteredTickets.length === 0 && (
+                    <tr><td colSpan="5" className="no-results">No matching tickets found.</td></tr>
+                  )}
                 </tbody>
               </table>
             </div>
-            <div className="queue-footer">Showing {filteredTickets.length} of {tickets.length} demo tickets</div>
+
+            <div className="queue-footer">
+              Showing {filteredTickets.length} of {tickets.length} database tickets
+            </div>
           </article>
 
           <div className="right-column">
@@ -221,6 +324,7 @@ function App() {
                   <div><strong>Choose a category</strong><small>{category || 'Select the type of support needed'}</small></div>
                   <span className="step-chevron">›</span>
                 </div>
+
                 {step === 1 && (
                   <div className="step-options">
                     {categories.map((item) => (
@@ -238,6 +342,7 @@ function App() {
                   <div><strong>Select a request</strong><small>{requestType || 'Choose a specific request'}</small></div>
                   <span className="step-chevron">›</span>
                 </div>
+
                 {step === 2 && (
                   <div className="step-options">
                     {(requestTypes[category] || []).map((item) => (
@@ -255,13 +360,16 @@ function App() {
                   <div><strong>Details & submit</strong><small>{step === 3 ? 'Add information about your request' : 'Describe the issue and requester'}</small></div>
                   <span className="step-chevron">›</span>
                 </div>
+
                 {step === 3 && (
                   <div className="request-fields">
                     <input value={requester} onChange={(e) => setRequester(e.target.value)} placeholder="Your name" aria-label="Your name" />
                     <textarea value={requestDetails} onChange={(e) => setRequestDetails(e.target.value)} placeholder="Describe your request..." aria-label="Request details" rows="3" />
                     <div className="form-actions">
                       <button className="back-link" onClick={() => setStep(2)}>Back</button>
-                      <button className="submit-request" onClick={submitRequest}>Submit request →</button>
+                      <button className="submit-request" onClick={submitRequest} disabled={submitting}>
+                        {submitting ? 'Saving...' : 'Submit request →'}
+                      </button>
                     </div>
                   </div>
                 )}
@@ -283,14 +391,17 @@ function App() {
                 </div>
                 <span className="heatmap-key">LOW → HIGH RISK</span>
               </div>
+
               <div className="heatmap-grid">
                 {heatmap.flatMap((row, rowIndex) => row.map((risk, colIndex) => (
                   <span key={`${rowIndex}-${colIndex}`} className={`heat-cell risk-${risk}`} title={`Risk level ${risk}`} />
                 )))}
               </div>
+
               <div className="heatmap-labels"><span>Morning</span><span>Afternoon</span><span>Evening</span></div>
 
               <div className="aging-heading">Ticket aging buckets <span>Sample data</span></div>
+
               <div className="aging-item">
                 <div className="aging-track"><span className="aging-fill age-green" style={{ width: '55%' }} /><b>0–2d</b></div><strong>55%</strong>
               </div>
@@ -300,14 +411,15 @@ function App() {
               <div className="aging-item">
                 <div className="aging-track"><span className="aging-fill age-red" style={{ width: '17%' }} /><b>8+d</b></div><strong>17%</strong>
               </div>
-              <div className="sla-note">Demo visualization · Live SLA calculations will be connected to the backend.</div>
+
+              <div className="sla-note">SLA heatmap and aging buckets are illustrative sample data.</div>
             </article>
           </div>
         </section>
 
         <footer className="dashboard-footer">
           <span>OpsPulse · Enterprise IT Operations Platform</span>
-          <span>React + Vite · Demo data</span>
+          <span>React + Django REST API · Database connected</span>
         </footer>
       </main>
 
