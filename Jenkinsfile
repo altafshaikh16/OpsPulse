@@ -6,7 +6,6 @@ pipeline {
     }
 
     stages {
-
         stage('Checkout') {
             steps {
                 echo 'Checking out OpsPulse source code'
@@ -40,6 +39,7 @@ pipeline {
 
         stage('Deploy Application') {
             steps {
+                sh 'install -m 600 /home/ubuntu/OpsPulse/.env .env'
                 sh 'docker compose up -d'
             }
         }
@@ -54,10 +54,12 @@ pipeline {
     }
 
     post {
+        always {
+            sh 'rm -f .env'
+        }
         success {
             echo 'OpsPulse CI/CD Pipeline completed successfully!'
         }
-
         failure {
             echo 'OpsPulse CI/CD Pipeline failed. Check the console output.'
         }
