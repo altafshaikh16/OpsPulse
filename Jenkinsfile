@@ -1,6 +1,10 @@
 pipeline {
     agent any
 
+    environment {
+        COMPOSE_PROJECT_NAME = 'opspulse'
+    }
+
     stages {
 
         stage('Checkout') {
@@ -10,25 +14,41 @@ pipeline {
             }
         }
 
-        stage('Build Docker Image') {
+        stage('Frontend Build Test') {
             steps {
-                echo 'Building OpsPulse Docker image'
-                sh 'docker compose -p opspulse build'
+                dir('frontend') {
+                    sh 'npm ci'
+                    sh 'npm run build'
+                }
+            }
+        }
+
+        stage('Backend Validation') {
+            steps {
+                dir('backend') {
+                    sh 'python3 -m py_compile config/settings.py'
+                    sh 'python3 -m py_compile manage.py'
+                }
+            }
+        }
+
+        stage('Docker Image Build') {
+            steps {
+                sh 'docker compose build'
             }
         }
 
         stage('Deploy Application') {
             steps {
-                echo 'Deploying OpsPulse application'
-                sh 'docker compose -p opspulse up -d'
+                sh 'docker compose up -d'
             }
         }
 
         stage('Verify Deployment') {
             steps {
-                echo 'Verifying OpsPulse deployment'
-                sh 'docker ps'
-                sh 'curl -f http://localhost:8080'
+                sh 'docker compose ps'
+                sh 'curl --retry 10 --retry-delay 5 --retry-connrefused -f http://localhost:8080/'
+                sh 'curl --retry 10 --retry-delay 5 --retry-connrefused -f http://localhost:8080/api/tickets/'
             }
         }
     }
