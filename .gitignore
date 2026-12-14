@@ -13,3 +13,14 @@ dist/
 
 # Environment files
 .env.*
+
+# Environment and database secrets
+.env
+backend/.env
+backend/venv/
+backend/*.sqlite3
+backend/tickets_backup.json
+backend/django.log
+__pycache__/
+*.pyc
+backend/db.sqlite3.backup
